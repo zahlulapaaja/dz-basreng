@@ -4,70 +4,47 @@ namespace App\Http\Controllers;
 
 use App\Models\Order;
 use App\Models\Product;
+use App\Models\Setting;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class OrderController extends Controller
 {
-    private const PRICE_SINGLE = 35000;
-    private const PRICE_BUNDLE_3 = 100000;
-    private const ADMIN_PIN = '1234';
-
-    private function getPoSettings(): array
+    private function getVariants(): array
     {
-        $default = [
-            'period' => '16 – 24 November',
-            'ready'  => '10 Desember',
-            'quota'  => 'Tersedia (Terbatas)',
-            'note'   => 'Diproduksi fresh setelah PO ditutup agar kerenyahan tetap maksimal saat sampai di tanganmu.',
-        ];
+        $po = Setting::getPoConfig();
+        $priceSingle = (int) $po['price_single'];
 
-        if (Storage::disk('local')->exists('po_settings.json')) {
-            $saved = json_decode(Storage::disk('local')->get('po_settings.json'), true);
-            if (is_array($saved)) {
-                return array_merge($default, $saved);
-            }
-        }
+        $products = Product::where('active', true)->orderBy('id')->get();
 
-        return $default;
+        return $products->map(function ($p) use ($priceSingle) {
+            return [
+                'id'          => $p->id,
+                'name'        => $p->name,
+                'emoji'       => $p->emoji ?: '🌶️',
+                'spice_label' => $p->spice_label ?: 'Varian Spesial',
+                'description' => $p->description ?: 'Gurih, renyah, bumbu melimpah!',
+                'image_url'   => $p->image_url ?: 'https://drive.google.com/thumbnail?id=1miW0xaxz5OOyvuXGDddAL_PcZggqte_Z&sz=w600',
+                'price'       => (int) ($p->price ?: $priceSingle),
+            ];
+        })->values()->all();
     }
 
     public function landing()
     {
         return view('landing', [
-            'products' => Product::where('active', true)->get(),
-            'po'       => $this->getPoSettings(),
+            'variants' => $this->getVariants(),
+            'po'       => Setting::getPoConfig(),
         ]);
-    }
-
-    public function updatePo(Request $r)
-    {
-        $data = $r->validate([
-            'pin'    => ['required', 'string'],
-            'period' => ['required', 'string', 'max:100'],
-            'ready'  => ['required', 'string', 'max:100'],
-            'quota'  => ['required', 'string', 'max:100'],
-            'note'   => ['nullable', 'string', 'max:255'],
-        ]);
-
-        if ($data['pin'] !== self::ADMIN_PIN) {
-            return back()->withErrors(['pin' => 'PIN Admin salah! Perubahan jadwal PO dibatalkan.']);
-        }
-
-        unset($data['pin']);
-        Storage::disk('local')->put('po_settings.json', json_encode($data, JSON_PRETTY_PRINT));
-
-        return back()->with('ok', 'Jadwal Pre-Order berhasil diperbarui!');
     }
 
     public function create()
     {
         return view('order.create', [
-            'products' => Product::where('active', true)->get(),
-            'po'       => $this->getPoSettings(),
+            'variants' => $this->getVariants(),
+            'po'       => Setting::getPoConfig(),
         ]);
     }
 
@@ -82,7 +59,11 @@ class OrderController extends Controller
             'items.*'       => ['nullable', 'integer', 'min:0', 'max:999'],
         ]);
 
-        $order = DB::transaction(function () use ($data) {
+        $po = Setting::getPoConfig();
+        $priceSingle = (int) $po['price_single'];
+        $priceBundle3 = (int) $po['price_bundle_3'];
+
+        $order = DB::transaction(function () use ($data, $priceSingle, $priceBundle3) {
             $products = Product::whereIn('id', array_keys($data['items']))
                 ->where('active', true)
                 ->get()
@@ -93,11 +74,14 @@ class OrderController extends Controller
 
             foreach ($data['items'] as $id => $qty) {
                 $qty = (int) $qty;
-                if ($qty > 0 and isset($products[$id])) {
+                $id = (int) $id;
+
+                if ($qty > 0 and $products->has($id)) {
+                    $product = $products->get($id);
                     $lines[] = [
-                        'product_id' => $id,
+                        'product_id' => $product->id,
                         'qty'        => $qty,
-                        'price'      => $products[$id]->price ?? self::PRICE_SINGLE,
+                        'price'      => $product->price ?: $priceSingle,
                     ];
                     $totalQty += $qty;
                 }
@@ -109,10 +93,9 @@ class OrderController extends Controller
                 ]);
             }
 
-            // Hitung total dengan promo: Beli 3 = Rp100.000 (bebas mix), sisanya Rp35.000/pcs
             $bundles = intdiv($totalQty, 3);
             $remainder = $totalQty % 3;
-            $grandTotal = ($bundles * self::PRICE_BUNDLE_3) + ($remainder * self::PRICE_SINGLE);
+            $grandTotal = ($bundles * $priceBundle3) + ($remainder * $priceSingle);
 
             do {
                 $code = 'PO-' . strtoupper(Str::random(6));
@@ -125,6 +108,7 @@ class OrderController extends Controller
                 'address'       => $data['address'],
                 'notes'         => $data['notes'] ?? null,
                 'total'         => $grandTotal,
+                'status'        => 'baru',
             ]);
 
             $order->items()->createMany($lines);
@@ -134,24 +118,30 @@ class OrderController extends Controller
 
         return redirect()
             ->route('order.show', $order->code)
-            ->with('ok', 'Pesanan berhasil dibuat! Silakan selesaikan pembayaran di bawah.');
+            ->with('ok', 'Pesanan berhasil dibuat! Simpan kode pesananmu dan selesaikan pembayaran di bawah.');
     }
 
     public function show(string $code)
     {
         $order = Order::with(['items.product', 'payments'])
-            ->where('code', $code)
+            ->where('code', strtoupper($code))
             ->firstOrFail();
 
         return view('order.show', [
             'order' => $order,
-            'po'    => $this->getPoSettings(),
+            'po'    => Setting::getPoConfig(),
         ]);
     }
 
     public function pay(Request $r, string $code)
     {
-        $order = Order::with('payments')->where('code', $code)->firstOrFail();
+        $order = Order::with('payments')
+            ->where('code', strtoupper($code))
+            ->firstOrFail();
+
+        if ($order->status !== 'baru' and $order->payments->whereNotIn('status', ['ditolak', 'rejected'])->isNotEmpty()) {
+            return back()->withErrors(['method' => 'Konfirmasi pembayaran untuk pesanan ini sudah tercatat.']);
+        }
 
         $r->validate([
             'method' => ['required', 'in:transfer,qris,cod'],
@@ -159,19 +149,27 @@ class OrderController extends Controller
         ], [
             'proof.required_if' => 'Upload foto bukti transfer/QRIS terlebih dahulu ya 🙏',
             'proof.image'       => 'File bukti bayar harus berupa gambar.',
+            'proof.mimes'       => 'Format gambar harus JPG, JPEG, PNG, atau WEBP.',
             'proof.max'         => 'Ukuran gambar maksimal 2MB.',
         ]);
 
-        $proofPath = null;
-        if ($r->hasFile('proof')) {
-            $proofPath = $r->file('proof')->store('proofs', 'public');
-        }
+        DB::transaction(function () use ($r, $order) {
+            $proofPath = null;
+            if ($r->hasFile('proof')) {
+                $proofPath = $r->file('proof')->store('proofs', 'public');
+            }
 
-        $order->payments()->create([
-            'method'     => $r->method,
-            'amount'     => $order->total,
-            'proof_path' => $proofPath,
-        ]);
+            $order->payments()->create([
+                'method'     => $r->method,
+                'amount'     => $order->total,
+                'proof_path' => $proofPath,
+                'status'     => 'menunggu_verifikasi',
+            ]);
+
+            $order->update([
+                'status' => 'menunggu_verifikasi',
+            ]);
+        });
 
         return back()->with('ok', 'Konfirmasi pembayaran terkirim! Admin akan segera memverifikasi pesananmu.');
     }

@@ -6,5 +6,23 @@ use Illuminate\Database\Eloquent\Model;
 
 class Product extends Model
 {
-    protected $guarded = [];
+    protected $fillable = [
+        'name',
+        'emoji',
+        'spice_label',
+        'description',
+        'image_url',
+        'price',
+        'active',
+    ];
+
+    protected $casts = [
+        'active' => 'boolean',
+        'price'  => 'integer',
+    ];
+
+    public function orderItems()
+    {
+        return $this->hasMany(OrderItem::class);
+    }
 }

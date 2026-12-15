@@ -43,7 +43,6 @@
             padding: 0 20px;
         }
 
-        /* Alert Toast */
         .alert-bar {
             max-width: 680px;
             margin: 16px auto 0;
@@ -178,7 +177,12 @@
             background: rgba(255, 255, 255, 0.24);
         }
 
-        .floating-promo {
+        @php $priceSingle =(int) ($po['price_single'] ?? 35000);
+        $priceBundle3 =(int) ($po['price_bundle_3'] ?? 100000);
+        $normalBundle3 =$priceSingle * 3;
+        $savedBundle3 =max(0, $normalBundle3 - $priceBundle3);
+
+        @endphp .floating-promo {
             max-width: 680px;
             margin: -24px auto 0;
             background: var(--oranye-terang);
@@ -518,13 +522,14 @@
         }
 
         .btn-admin-edit {
+            display: inline-block;
+            text-decoration: none;
             background: transparent;
             border: 1px solid #dfc6a2;
             color: #8a6a4a;
             font-size: 11.5px;
             padding: 4px 10px;
             border-radius: 8px;
-            cursor: pointer;
             font-family: 'Poppins', sans-serif;
         }
 
@@ -686,79 +691,6 @@
             font-size: 12.5px;
             color: #8a6a4a;
         }
-
-        /* MODAL ADMIN */
-        .modal-overlay {
-            position: fixed;
-            inset: 0;
-            background: rgba(59, 36, 24, 0.6);
-            display: none;
-            align-items: center;
-            justify-content: center;
-            padding: 20px;
-            z-index: 100;
-        }
-
-        .modal-overlay.show {
-            display: flex;
-        }
-
-        .modal-card {
-            background: var(--putih);
-            border-radius: 20px;
-            padding: 24px;
-            max-width: 420px;
-            width: 100%;
-        }
-
-        .modal-card h3 {
-            font-family: 'Baloo 2', cursive;
-            color: var(--merah-tua);
-            margin: 0 0 12px;
-            font-size: 20px;
-        }
-
-        .modal-card label {
-            display: block;
-            font-size: 12.5px;
-            font-weight: 600;
-            margin: 10px 0 4px;
-        }
-
-        .modal-card input {
-            width: 100%;
-            padding: 10px 12px;
-            border-radius: 10px;
-            border: 1.5px solid #e6d3b3;
-            font-family: 'Poppins', sans-serif;
-            font-size: 14px;
-        }
-
-        .modal-actions {
-            display: flex;
-            gap: 10px;
-            margin-top: 18px;
-        }
-
-        .modal-actions button {
-            flex: 1;
-            padding: 10px;
-            border-radius: 10px;
-            border: none;
-            font-weight: 700;
-            cursor: pointer;
-            font-family: 'Poppins', sans-serif;
-        }
-
-        .btn-save {
-            background: var(--merah-tua);
-            color: #fff;
-        }
-
-        .btn-cancel {
-            background: #efe0c6;
-            color: var(--teks);
-        }
     </style>
 </head>
 
@@ -774,14 +706,14 @@
             </p>
             <div class="hero-actions">
                 <a href="{{ route('order.create') }}" class="btn-primary">Ikut Pre-Order Sekarang 🛍️</a>
-                <a href="#varian" class="btn-secondary">Lihat 3 Varian Rasa</a>
+                <a href="#varian" class="btn-secondary">Lihat {{ count($variants) }} Varian Rasa</a>
             </div>
         </div>
     </header>
 
     <div class="container">
         <div class="floating-promo">
-            🎉 PROMO SPESIAL PO: Beli 3 pcs cuma Rp100.000 — Bebas Mix Varian!
+            🎉 PROMO SPESIAL PO: Beli 3 pcs cuma Rp{{ number_format($priceBundle3, 0, ',', '.') }} — Bebas Mix Varian!
         </div>
 
         @if(session('ok'))
@@ -824,51 +756,29 @@
         </div>
     </section>
 
-    <!-- 3. VARIAN PRODUK -->
+    <!-- 3. VARIAN PRODUK (DINAMIS DARI ADMIN/DATABASE) -->
     <section id="varian">
         <div class="container">
             <div class="section-header">
-                <span class="section-tag">3 Pilihan Rasa Favorit</span>
+                <span class="section-tag">{{ count($variants) }} Pilihan Rasa Favorit</span>
                 <h2 class="section-title">Pilih Varian Jagoanmu</h2>
                 <p class="section-desc">Semua varian bisa di-mix dalam satu paket promo. Mana tim kamu?</p>
             </div>
 
             <div class="variants-grid">
+                @foreach($variants as $v)
                 <div class="variant-card">
                     <div class="variant-img-wrap">
-                        <img src="https://drive.google.com/thumbnail?id=1miW0xaxz5OOyvuXGDddAL_PcZggqte_Z&sz=w600" alt="Original Daun Jeruk">
-                        <span class="variant-pill">🤍 Gurih Wangi</span>
+                        <img src="{{ $v['image_url'] }}" alt="{{ $v['name'] }}">
+                        <span class="variant-pill">{{ $v['emoji'] }} {{ $v['name'] }}</span>
                     </div>
                     <div class="variant-body">
-                        <h3>Original Daun Jeruk</h3>
-                        <p>Gurih asin yang pas berpadu dengan aroma segar irisan daun jeruk pilihan. Cocok untuk semua usia dan pecinta gurih murni.</p>
-                        <span class="spice-meter">Level Pedas: Tidak Pedas (0/5)</span>
+                        <h3>{{ $v['name'] }}</h3>
+                        <p>{{ $v['description'] }}</p>
+                        <span class="spice-meter">Level Pedas: {{ $v['spice_label'] }}</span>
                     </div>
                 </div>
-
-                <div class="variant-card">
-                    <div class="variant-img-wrap">
-                        <img src="https://drive.google.com/thumbnail?id=16unJ4kTNcgIQFfHq3_iRflJuluffD_74&sz=w600" alt="Pedas Asin">
-                        <span class="variant-pill">❤️ Best Seller</span>
-                    </div>
-                    <div class="variant-body">
-                        <h3>Pedas Asin</h3>
-                        <p>Perpaduan pedas nampol dan gurih asin yang bikin susah berhenti ngunyah. Favorit utama buat kamu pemburu sensasi pedas!</p>
-                        <span class="spice-meter">Level Pedas: Pedas Nampol (4/5)</span>
-                    </div>
-                </div>
-
-                <div class="variant-card">
-                    <div class="variant-img-wrap">
-                        <img src="https://drive.google.com/thumbnail?id=1yngRj4mAOrwc7JETCwMOfbrEA4liHcve&sz=w600" alt="Pedas Manis">
-                        <span class="variant-pill">🧡 Bikin Rindu</span>
-                    </div>
-                    <div class="variant-body">
-                        <h3>Pedas Manis</h3>
-                        <p>Manis karamel bumbu pedas yang balance dan legit. Pedasnya ramah di lidah dengan aftertaste gurih yang bikin rindu.</p>
-                        <span class="spice-meter">Level Pedas: Pedas Manis Pas (3/5)</span>
-                    </div>
-                </div>
+                @endforeach
             </div>
         </div>
     </section>
@@ -885,7 +795,7 @@
             <div class="pricing-grid">
                 <div class="price-card">
                     <div class="price-name">Paket Satuan</div>
-                    <div class="price-amount">Rp35.000 <span>/ pcs</span></div>
+                    <div class="price-amount">Rp{{ number_format($priceSingle, 0, ',', '.') }} <span>/ pcs</span></div>
                     <span class="price-strike" style="visibility:hidden;">-</span>
                     <ul class="price-list">
                         <li>✅ 1 Pouch Basreng Bandung</li>
@@ -896,10 +806,10 @@
                 </div>
 
                 <div class="price-card featured">
-                    <div class="best-badge">🔥 PALING LARIS • HEMAT Rp5.000</div>
+                    <div class="best-badge">🔥 PALING LARIS • HEMAT Rp{{ number_format($savedBundle3, 0, ',', '.') }}</div>
                     <div class="price-name">Paket Bundling 3 Pcs</div>
-                    <div class="price-amount">Rp100.000 <span>/ 3 pcs</span></div>
-                    <span class="price-strike">Harga normal Rp105.000</span>
+                    <div class="price-amount">Rp{{ number_format($priceBundle3, 0, ',', '.') }} <span>/ 3 pcs</span></div>
+                    <span class="price-strike">Harga normal Rp{{ number_format($normalBundle3, 0, ',', '.') }}</span>
                     <ul class="price-list">
                         <li>✅ 3 Pouch Basreng Bandung</li>
                         <li>✅ <strong>Bebas Mix</strong> semua varian rasa</li>
@@ -911,7 +821,7 @@
         </div>
     </section>
 
-    <!-- 5. INFORMASI PRE-ORDER (EDITABLE ADMIN KE SERVER) -->
+    <!-- 5. INFORMASI PRE-ORDER -->
     <section id="info-po">
         <div class="container">
             <div class="section-header">
@@ -937,9 +847,9 @@
                 <p class="po-note">{{ $po['note'] }}</p>
 
                 <div class="admin-trigger-wrap">
-                    <button type="button" class="btn-admin-edit" onclick="document.getElementById('adminModal').classList.add('show')">
-                        ⚙️ Edit Jadwal PO (Admin)
-                    </button>
+                    <a href="{{ route('admin.index') }}" class="btn-admin-edit">
+                        ⚙️ Panel Admin
+                    </a>
                 </div>
             </div>
         </div>
@@ -1006,12 +916,12 @@
                     <p>Dapat bertahan hingga 1–2 bulan dalam kemasan tertutup rapat di suhu ruang yang sejuk dan kering.</p>
                 </details>
                 <details class="faq-item">
-                    <summary>Apakah Paket Promo Rp100.000 boleh campur rasa?</summary>
+                    <summary>Apakah Paket Promo Rp{{ number_format($priceBundle3, 0, ',', '.') }} boleh campur rasa?</summary>
                     <p>Boleh banget! Kamu bebas mix 3 varian (Original Daun Jeruk, Pedas Asin, Pedas Manis) sesuai selera.</p>
                 </details>
                 <details class="faq-item">
                     <summary>Bagaimana cara pembayarannya?</summary>
-                    <p>Pembayaran bisa melalui transfer bank (BSI), QRIS, atau COD.</p>
+                    <p>Pembayaran bisa melalui {{ $po['bank_info'] }}, QRIS, atau COD.</p>
                 </details>
             </div>
         </div>
@@ -1025,8 +935,8 @@
                 <p>Kuota setiap batch Pre-Order terbatas supaya kualitas gorengan dan bumbunya tetap terjaga. Pesan sekarang lewat WhatsApp atau isi form order langsung!</p>
                 <div class="cta-group">
                     @php
-                    $waNumber = '6281234567890'; // Ganti nomor WA admin di sini
-                    $waText = urlencode("Halo Basreng Bandung! Saya mau ikut Pre-Order ({$po['period']}).\n\nDetail Pesanan:\n- Original Daun Jeruk: ... pcs\n- Pedas Asin: ... pcs\n- Pedas Manis: ... pcs\n\nNama: \nAlamat: ");
+                    $waNumber = preg_replace('/\D/', '', $po['wa_number'] ?? '6281234567890');
+                    $waText = urlencode("Halo Basreng Bandung! Saya mau ikut Pre-Order ({$po['period']}).\n\nDetail Pesanan:\n- Original Daun Jeruk: ... pcs\n- Pedas Manis: ... pcs\n- Pedas Asin: ... pcs\n\nNama: \nAlamat: ");
                     @endphp
                     <a href="https://wa.me/{{ $waNumber }}?text={{ $waText }}" class="btn-wa-cta" target="_blank" rel="noopener">
                         <span>💬</span> ORDER VIA WHATSAPP
@@ -1044,33 +954,6 @@
         © {{ date('Y') }} Basreng Bandung
     </footer>
 
-    <!-- MODAL ADMIN EDIT PO (POST KE LARAVEL) -->
-    <div class="modal-overlay" id="adminModal">
-        <form class="modal-card" method="POST" action="{{ route('po.update') }}">
-            @csrf
-            <h3>⚙️ Pengaturan Jadwal Pre-Order</h3>
-
-            <label for="pin">PIN Admin (Default: 1234)</label>
-            <input type="password" id="pin" name="pin" placeholder="Masukkan PIN admin" required>
-
-            <label for="period">Periode PO</label>
-            <input type="text" id="period" name="period" value="{{ $po['period'] }}" required>
-
-            <label for="ready">Estimasi Ready</label>
-            <input type="text" id="ready" name="ready" value="{{ $po['ready'] }}" required>
-
-            <label for="quota">Status Kuota</label>
-            <input type="text" id="quota" name="quota" value="{{ $po['quota'] }}" required>
-
-            <label for="note">Catatan Tambahan</label>
-            <input type="text" id="note" name="note" value="{{ $po['note'] }}">
-
-            <div class="modal-actions">
-                <button type="button" class="btn-cancel" onclick="document.getElementById('adminModal').classList.remove('show')">Batal</button>
-                <button type="submit" class="btn-save">Simpan Perubahan</button>
-            </div>
-        </form>
-    </div>
 </body>
 
 </html>

@@ -5,23 +5,28 @@ use App\Http\Controllers\OrderController;
 use App\Http\Middleware\AdminAuth;
 use Illuminate\Support\Facades\Route;
 
-// Route::get('/', [OrderController::class, 'create'])->name('order.create');
-// Route::post('/order', [OrderController::class, 'store'])->name('order.store');
-// Route::get('/order/{code}', [OrderController::class, 'show'])->name('order.show');
-// Route::post('/order/{code}/bayar', [OrderController::class, 'pay'])->name('order.pay');
-
-Route::prefix('admin')->middleware(AdminAuth::class)->group(function () {
-    Route::get('/', [AdminController::class, 'index'])->name('admin.index');
-    Route::post('/payment/{payment}/verify', [AdminController::class, 'verify'])->name('admin.verify');
-    Route::post('/payment/{payment}/reject', [AdminController::class, 'reject'])->name('admin.reject');
-    Route::post('/order/{order}/status', [AdminController::class, 'status'])->name('admin.status');
-});
-
-// Route::get('/', [OrderController::class, 'landing'])->name('landing');
-Route::post('/po-settings', [OrderController::class, 'updatePo'])->name('po.update');
-
+// Pembeli & Landing Page
+Route::get('/', [OrderController::class, 'landing'])->name('landing');
 Route::get('/order', [OrderController::class, 'create'])->name('order.create');
 Route::post('/order', [OrderController::class, 'store'])->name('order.store');
 Route::get('/order/{code}', [OrderController::class, 'show'])->name('order.show');
 Route::post('/order/{code}/pay', [OrderController::class, 'pay'])->name('order.pay');
-Route::view('/', 'coming-soon')->name('coming-soon');
+
+// Admin Dashboard
+Route::prefix('admin')->name('admin.')->group(function () {
+    Route::get('/', [AdminController::class, 'index'])->name('index');
+    Route::post('/settings', [AdminController::class, 'updateSettings'])->name('settings');
+
+    // CRUD Varian Produk
+    Route::post('/products', [AdminController::class, 'storeProduct'])->name('product.store');
+    Route::post('/products/{product}', [AdminController::class, 'updateProduct'])->name('product.update');
+    Route::delete('/products/{product}', [AdminController::class, 'destroyProduct'])->name('product.destroy');
+
+    // Pembayaran & Status Order
+    Route::post('/payments/{payment}/verify', [AdminController::class, 'verify'])->name('verify');
+    Route::post('/payments/{payment}/reject', [AdminController::class, 'reject'])->name('reject');
+    Route::post('/orders/{order}/status', [AdminController::class, 'status'])->name('status');
+});
+
+
+// Route::view('/', 'coming-soon')->name('coming-soon');

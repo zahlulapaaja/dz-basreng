@@ -4,41 +4,202 @@ namespace App\Http\Controllers;
 
 use App\Models\Order;
 use App\Models\Payment;
+use App\Models\Product;
+use App\Models\Setting;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class AdminController extends Controller
 {
     public function index(Request $r)
     {
-        $orders = Order::with('payments')
-            ->when($r->status, fn ($q, $s) => $q->where('status', $s))
+        $this->ensureDefaultProducts();
+
+        $orders = Order::with(['items.product', 'payments'])
+            ->when($r->status, fn($q, $s) => $q->where('status', $s))
+            ->when($r->search, function ($q, $search) {
+                $q->where(function ($sub) use ($search) {
+                    $sub->where('code', 'like', "%{$search}%")
+                        ->orWhere('customer_name', 'like', "%{$search}%")
+                        ->orWhere('phone', 'like', "%{$search}%");
+                });
+            })
             ->latest()
             ->paginate(20)
             ->withQueryString();
 
-        return view('admin.index', compact('orders'));
+        $po = Setting::getPoConfig();
+        $products = Product::orderBy('id')->get();
+
+        $stats = [
+            'total_orders' => Order::count(),
+            'need_verify'  => Order::where('status', 'menunggu_verifikasi')->count(),
+            'paid_orders'  => Order::whereIn('status', ['dibayar', 'diproses', 'dikirim', 'selesai'])->count(),
+            'revenue'      => Order::whereIn('status', ['dibayar', 'diproses', 'dikirim', 'selesai'])->sum('total'),
+        ];
+
+        return view('admin.index', compact('orders', 'po', 'products', 'stats'));
+    }
+
+    public function updateSettings(Request $r)
+    {
+        $data = $r->validate([
+            'period'         => ['required', 'string', 'max:100'],
+            'ready'          => ['required', 'string', 'max:100'],
+            'quota'          => ['required', 'string', 'max:100'],
+            'note'           => ['nullable', 'string', 'max:300'],
+            'price_single'   => ['required', 'integer', 'min:1000'],
+            'price_bundle_3' => ['required', 'integer', 'min:1000'],
+            'wa_number'      => ['required', 'string', 'max:25'],
+            'bank_info'      => ['required', 'string', 'max:150'],
+        ]);
+
+        Setting::setMany($data);
+        Product::query()->update(['price' => $data['price_single']]);
+
+        return back()->with('ok', 'Pengaturan Pre-Order & Harga berhasil diperbarui!');
+    }
+
+    public function storeProduct(Request $r)
+    {
+        $po = Setting::getPoConfig();
+
+        $data = $r->validate([
+            'name'        => ['required', 'string', 'max:100'],
+            'emoji'       => ['nullable', 'string', 'max:20'],
+            'spice_label' => ['nullable', 'string', 'max:60'],
+            'description' => ['nullable', 'string', 'max:255'],
+            'image_url'   => ['nullable', 'url', 'max:500'],
+            'price'       => ['nullable', 'integer', 'min:1000'],
+        ]);
+
+        Product::create([
+            'name'        => $data['name'],
+            'emoji'       => $data['emoji'] ?: '🌶️',
+            'spice_label' => $data['spice_label'] ?: 'Pedas Gurih',
+            'description' => $data['description'] ?: 'Gurih, renyah, bumbu rempah melimpah!',
+            'image_url'   => $data['image_url'] ?: 'https://drive.google.com/thumbnail?id=1miW0xaxz5OOyvuXGDddAL_PcZggqte_Z&sz=w600',
+            'price'       => $data['price'] ?: (int) $po['price_single'],
+            'active'      => true,
+        ]);
+
+        return back()->with('ok', "Varian baru \"{$data['name']}\" berhasil ditambahkan!");
+    }
+
+    public function updateProduct(Request $r, Product $product)
+    {
+        $data = $r->validate([
+            'name'        => ['required', 'string', 'max:100'],
+            'emoji'       => ['nullable', 'string', 'max:20'],
+            'spice_label' => ['nullable', 'string', 'max:60'],
+            'description' => ['nullable', 'string', 'max:255'],
+            'image_url'   => ['nullable', 'url', 'max:500'],
+            'price'       => ['required', 'integer', 'min:1000'],
+            'active'      => ['nullable', 'boolean'],
+        ]);
+
+        $product->update([
+            'name'        => $data['name'],
+            'emoji'       => $data['emoji'] ?: '🌶️',
+            'spice_label' => $data['spice_label'] ?: $product->spice_label,
+            'description' => $data['description'] ?? $product->description,
+            'image_url'   => $data['image_url'] ?: $product->image_url,
+            'price'       => $data['price'],
+            'active'      => $r->has('active'),
+        ]);
+
+        return back()->with('ok', "Varian \"{$product->name}\" berhasil diperbarui!");
+    }
+
+    public function destroyProduct(Product $product)
+    {
+        if ($product->orderItems()->exists()) {
+            $product->update(['active' => false]);
+
+            return back()->with('ok', "Varian \"{$product->name}\" sudah memiliki riwayat pesanan sehingga otomatis dinonaktifkan (disembunyikan dari pembeli).");
+        }
+
+        $name = $product->name;
+        $product->delete();
+
+        return back()->with('ok', "Varian \"{$name}\" berhasil dihapus permanen.");
     }
 
     public function verify(Payment $payment)
     {
-        $payment->update(['status' => 'verified', 'paid_at' => now()]);
-        $payment->order->update(['status' => 'dibayar']);
+        DB::transaction(function () use ($payment) {
+            $payment->update([
+                'status'  => 'verified',
+                'paid_at' => now(),
+            ]);
 
-        return back();
+            $payment->order->update([
+                'status' => 'dibayar',
+            ]);
+        });
+
+        return back()->with('ok', "Pembayaran pesanan {$payment->order->code} berhasil diverifikasi.");
     }
 
     public function reject(Payment $payment)
     {
-        $payment->update(['status' => 'rejected']);
+        DB::transaction(function () use ($payment) {
+            $payment->update(['status' => 'rejected']);
+            $payment->order->update(['status' => 'baru']);
+        });
 
-        return back();
+        return back()->with('ok', "Pembayaran pesanan {$payment->order->code} ditolak.");
     }
 
     public function status(Request $r, Order $order)
     {
-        $r->validate(['status' => 'required|in:baru,dibayar,diproses,dikirim,selesai,batal']);
+        $r->validate([
+            'status' => ['required', 'in:baru,menunggu_verifikasi,dibayar,diproses,dikirim,selesai,batal'],
+        ]);
+
         $order->update(['status' => $r->status]);
 
-        return back();
+        return back()->with('ok', "Status pesanan {$order->code} diubah menjadi {$r->status}.");
+    }
+
+    private function ensureDefaultProducts(): void
+    {
+        if (Product::count() > 0) {
+            return;
+        }
+
+        $defaults = [
+            [
+                'name'        => 'Original Daun Jeruk',
+                'emoji'       => '🤍',
+                'spice_label' => 'Tidak Pedas (0/5)',
+                'description' => 'Gurih renyah dengan aroma segar irisan daun jeruk pilihan.',
+                'image_url'   => 'https://drive.google.com/thumbnail?id=1miW0xaxz5OOyvuXGDddAL_PcZggqte_Z&sz=w600',
+                'price'       => 35000,
+                'active'      => true,
+            ],
+            [
+                'name'        => 'Pedas Manis',
+                'emoji'       => '🧡',
+                'spice_label' => 'Pedas Manis (3/5)',
+                'description' => 'Perpaduan manis legit dan pedas ramah di lidah yang bikin rindu.',
+                'image_url'   => 'https://drive.google.com/thumbnail?id=1yngRj4mAOrwc7JETCwMOfbrEA4liHcve&sz=w600',
+                'price'       => 35000,
+                'active'      => true,
+            ],
+            [
+                'name'        => 'Pedas Asin',
+                'emoji'       => '❤️',
+                'spice_label' => 'Pedas Nampol (4/5)',
+                'description' => 'Pedas nampol dan gurih asin melimpah, favorit pecinta pedas!',
+                'image_url'   => 'https://drive.google.com/thumbnail?id=16unJ4kTNcgIQFfHq3_iRflJuluffD_74&sz=w600',
+                'price'       => 35000,
+                'active'      => true,
+            ],
+        ];
+
+        foreach ($defaults as $item) {
+            Product::create($item);
+        }
     }
 }
