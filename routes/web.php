@@ -11,6 +11,7 @@ Route::get('/order', [OrderController::class, 'create'])->name('order.create');
 Route::post('/order', [OrderController::class, 'store'])->name('order.store');
 Route::get('/order/{code}', [OrderController::class, 'show'])->name('order.show');
 Route::post('/order/{code}/pay', [OrderController::class, 'pay'])->name('order.pay');
+Route::post('/midtrans/notification', [OrderController::class, 'midtransNotification'])->name('midtrans.notification');
 
 // Admin Dashboard
 Route::prefix('admin')->name('admin.')->group(function () {

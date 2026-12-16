@@ -8,6 +8,14 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+    <!-- Midtrans Snap JS (Otomatis Sandbox / Production sesuai config) -->
+    @if(config('midtrans.is_production'))
+    <script src="https://app.midtrans.com/snap/snap.js" data-client-key="{{ config('midtrans.client_key') }}"></script>
+    @else
+    <script src="https://app.sandbox.midtrans.com/snap/snap.js" data-client-key="{{ config('midtrans.client_key') }}"></script>
+    @endif
+
     <style>
         :root {
             --merah-tua: #7a1f1f;
@@ -181,85 +189,19 @@
             color: var(--merah);
         }
 
-        .bank-box {
-            background: #fff6e5;
+        .midtrans-box {
+            background: #fff8eb;
             border: 1.5px dashed var(--oranye);
-            border-radius: 12px;
-            padding: 12px 14px;
-            margin-bottom: 14px;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: 10px;
+            border-radius: 14px;
+            padding: 14px;
+            margin-bottom: 12px;
+            text-align: center;
         }
 
-        .bank-box .rek {
-            font-family: 'Baloo 2', cursive;
-            font-size: 21px;
-            color: var(--merah-tua);
-        }
-
-        .bank-box button {
-            border: none;
-            background: var(--merah-tua);
-            color: #fff;
-            border-radius: 8px;
-            padding: 8px 14px;
-            font-size: 12px;
-            font-weight: 600;
-            cursor: pointer;
-            font-family: 'Poppins', sans-serif;
-            flex-shrink: 0;
-        }
-
-        .pay-opt {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            padding: 11px 12px;
-            border: 1.5px solid #e6d3b3;
-            border-radius: 12px;
-            margin-bottom: 8px;
-            font-size: 13.5px;
-            font-weight: 600;
-            cursor: pointer;
-            background: #fffaf1;
-        }
-
-        .pay-opt input {
-            accent-color: var(--merah);
-            width: 17px;
-            height: 17px;
-        }
-
-        .pay-opt:has(input:checked) {
-            border-color: var(--merah);
-            background: #fff;
-        }
-
-        .proof-box {
-            margin: 10px 0 14px;
-        }
-
-        .proof-box label {
-            display: block;
+        .midtrans-box p {
+            margin: 0 0 12px;
             font-size: 12.5px;
-            font-weight: 600;
-            margin-bottom: 6px;
-        }
-
-        .proof-box input[type=file] {
-            width: 100%;
-            font-size: 13px;
-        }
-
-        #proofPreview {
-            max-width: 100%;
-            max-height: 200px;
-            border-radius: 12px;
-            margin-top: 10px;
-            display: none;
-            border: 1px solid #e6d3b3;
+            color: #7c5840;
         }
 
         .btn-submit {
@@ -274,6 +216,20 @@
             font-weight: 800;
             cursor: pointer;
             box-shadow: 0 6px 16px rgba(230, 126, 34, .35);
+        }
+
+        .btn-cod {
+            width: 100%;
+            padding: 12px;
+            border: 1.5px solid #e6d3b3;
+            border-radius: 14px;
+            background: #fffaf1;
+            color: var(--merah-tua);
+            font-family: 'Poppins', sans-serif;
+            font-size: 13.5px;
+            font-weight: 700;
+            cursor: pointer;
+            margin-top: 10px;
         }
 
         .btn-wa {
@@ -381,7 +337,7 @@
             </div>
         </div>
 
-        <!-- STATUS PEMBAYARAN & FORM KONFIRMASI -->
+        <!-- STATUS PEMBAYARAN & MIDTRANS SNAP -->
         <div class="card">
             <h3>💳 Pembayaran</h3>
 
@@ -389,7 +345,7 @@
             @foreach($order->payments as $p)
             <div class="pay-history">
                 <div>
-                    <strong>{{ strtoupper($p->method) }}</strong>
+                    <strong>{{ strtoupper(str_replace('midtrans_', '', $p->method)) }}</strong>
                     <div style="font-size:11.5px; color:#8a6a4a;">
                         Rp{{ number_format($p->amount, 0, ',', '.') }}
                     </div>
@@ -399,50 +355,33 @@
             @endforeach
             @endif
 
-            @if(($order->status ?? 'baru') === 'baru' and $order->payments->isEmpty())
-            <div class="bank-box">
-                <div>
-                    Transfer ke:<br>
-                    <span class="rek" id="rekInfo">{{ config('admin.bank_info', 'BSI 7579551540') }}</span><br>
-                    <span style="font-size:11.5px;color:#8a6a4a;">a.n. ZAHLUL FUADI</span>
-                </div>
-                <button type="button" id="copyBtn" onclick="copyRek()">Salin</button>
+            @if(($order->status ?? 'baru') === 'baru')
+            @if($order->snap_token)
+            <div class="midtrans-box">
+                <p>Bayar instan dan terverifikasi otomatis melalui <strong>QRIS, GoPay, ShopeePay, Virtual Account Bank, atau Kartu</strong>.</p>
+                <button type="button" id="pay-button" class="btn-submit">
+                    Bayar Sekarang (Otomatis) 💳
+                </button>
             </div>
+            @else
+            <div class="alert-err">
+                Koneksi payment gateway sedang gangguan. Silakan muat ulang halaman atau pilih COD / hubungi admin.
+            </div>
+            @endif
 
-            <form method="POST" action="{{ route('order.pay', $order->code) }}" enctype="multipart/form-data">
+            <form method="POST" action="{{ route('order.pay', $order->code) }}" onsubmit="return confirm('Yakin ingin menggunakan metode Bayar di Tempat (COD)?')">
                 @csrf
-
-                <label class="pay-opt">
-                    <input type="radio" name="method" value="transfer" checked onchange="toggleProof()">
-                    🏦 Transfer Bank
-                </label>
-
-                <label class="pay-opt">
-                    <input type="radio" name="method" value="qris" onchange="toggleProof()">
-                    📱 QRIS
-                </label>
-
-                <label class="pay-opt">
-                    <input type="radio" name="method" value="cod" onchange="toggleProof()">
-                    🤝 Bayar di Tempat (COD)
-                </label>
-
-                <div class="proof-box" id="proofWrapper">
-                    <label for="proof">📎 Upload Bukti Pembayaran (JPG/PNG/WEBP, maks 2MB)</label>
-                    <input type="file" id="proof" name="proof" accept="image/*" required>
-                    <img id="proofPreview" alt="Preview bukti bayar">
-                </div>
-
-                <button type="submit" class="btn-submit">Kirim Pembayaran ✅</button>
+                <input type="hidden" name="method" value="cod">
+                <button type="submit" class="btn-cod">🤝 Atau Pilih Bayar di Tempat (COD)</button>
             </form>
             @else
             <p style="font-size:12.5px; color:#7c5840; margin:6px 0 0;">
-                Terima kasih! Data pembayaran sudah kami terima. Jika ada kendala, silakan hubungi admin lewat tombol di bawah.
+                Terima kasih! Status pembayaranmu sudah tercatat. Jika ada kendala, silakan hubungi admin lewat tombol di bawah.
             </p>
             @endif
 
             @php
-            $waNumber = '6281234567890'; // Ganti nomor WA admin di sini
+            $waNumber = preg_replace('/\D/', '', $po['wa_number'] ?? '6281234567890');
             $totalFormatted = 'Rp' . number_format($order->total, 0, ',', '.');
             $waMsg = urlencode("Halo Basreng Bandung, saya {$order->customer_name}. Mau konfirmasi pesanan {$order->code} sebesar {$totalFormatted} 🙏");
             @endphp
@@ -455,46 +394,27 @@
         <a href="{{ route('landing') }}" class="btn-home">← Kembali ke Halaman Utama</a>
     </div>
 
+    @if(($order->status ?? 'baru') === 'baru' and $order->snap_token)
     <script>
-        function copyRek() {
-            const text = document.getElementById('rekInfo').textContent.trim();
-            // Ambil hanya angka rekening jika ada teks bank di depannya
-            const onlyNumber = text.replace(/\D/g, '') || text;
-            navigator.clipboard.writeText(onlyNumber).then(() => {
-                const btn = document.getElementById('copyBtn');
-                btn.textContent = 'Tersalin ✓';
-                setTimeout(() => btn.textContent = 'Salin', 1500);
-            });
-        }
-
-        function toggleProof() {
-            const method = document.querySelector('input[name="method"]:checked').value;
-            const wrapper = document.getElementById('proofWrapper');
-            const proofInput = document.getElementById('proof');
-
-            if (method === 'cod') {
-                wrapper.style.display = 'none';
-                proofInput.removeAttribute('required');
-            } else {
-                wrapper.style.display = 'block';
-                proofInput.setAttribute('required', 'required');
-            }
-        }
-
-        const proofInput = document.getElementById('proof');
-        if (proofInput) {
-            proofInput.addEventListener('change', function() {
-                const preview = document.getElementById('proofPreview');
-                const file = this.files[0];
-                if (!file) {
-                    preview.style.display = 'none';
-                    return;
+        const payButton = document.getElementById('pay-button');
+        payButton.addEventListener('click', function() {
+            window.snap.pay('{{ $order->snap_token }}', {
+                onSuccess: function(result) {
+                    window.location.reload();
+                },
+                onPending: function(result) {
+                    window.location.reload();
+                },
+                onError: function(result) {
+                    alert('Pembayaran gagal diproses, silakan coba lagi.');
+                },
+                onClose: function() {
+                    console.log('Popup pembayaran ditutup sebelum selesai.');
                 }
-                preview.src = URL.createObjectURL(file);
-                preview.style.display = 'block';
             });
-        }
+        });
     </script>
+    @endif
 </body>
 
 </html>

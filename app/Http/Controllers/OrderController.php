@@ -3,15 +3,27 @@
 namespace App\Http\Controllers;
 
 use App\Models\Order;
+use App\Models\Payment;
 use App\Models\Product;
 use App\Models\Setting;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Midtrans\Config;
+use Midtrans\Notification;
+use Midtrans\Snap;
 
 class OrderController extends Controller
 {
+    public function __construct()
+    {
+        Config::$serverKey = config('midtrans.server_key');
+        Config::$isProduction = (bool) config('midtrans.is_production');
+        Config::$isSanitized = (bool) config('midtrans.is_sanitized');
+        Config::$is3ds = (bool) config('midtrans.is_3ds');
+    }
+
     private function getVariants(): array
     {
         $po = Setting::getPoConfig();
@@ -127,12 +139,111 @@ class OrderController extends Controller
             ->where('code', strtoupper($code))
             ->firstOrFail();
 
+        // Generate Snap Token jika pesanan masih 'baru' dan belum punya snap_token
+        if (($order->status ?? 'baru') === 'baru' and empty($order->snap_token)) {
+            $midtransOrderId = $order->code . '-' . time();
+
+            $params = [
+                'transaction_details' => [
+                    'order_id'     => $midtransOrderId,
+                    'gross_amount' => (int) $order->total,
+                ],
+                'customer_details' => [
+                    'first_name' => $order->customer_name,
+                    'phone'      => $order->phone,
+                    'shipping_address' => [
+                        'first_name' => $order->customer_name,
+                        'phone'      => $order->phone,
+                        'address'    => $order->address,
+                    ],
+                ],
+            ];
+
+            try {
+                $snapToken = Snap::getSnapToken($params);
+                $order->update(['snap_token' => $snapToken]);
+            } catch (\Exception $e) {
+                // Jika API key Midtrans belum diisi/error, halaman tetap bisa dibuka
+                report($e);
+            }
+        }
+
         return view('order.show', [
             'order' => $order,
             'po'    => Setting::getPoConfig(),
         ]);
     }
 
+    /**
+     * Webhook / Callback otomatis dari server Midtrans
+     */
+    public function midtransNotification(Request $request)
+    {
+        try {
+            $notif = new Notification();
+        } catch (\Exception $e) {
+            return response()->json(['message' => 'Invalid notification'], 400);
+        }
+
+        $transactionStatus = $notif->transaction_status;
+        $paymentType       = $notif->payment_type;
+        $midtransOrderId   = $notif->order_id;
+        $fraudStatus       = $notif->fraud_status;
+        $transactionId     = $notif->transaction_id;
+        $grossAmount       = (int) $notif->gross_amount;
+
+        // Ekstrak kode PO asli dari format "PO-XXXXXX-1734350000"
+        $parts = explode('-', $midtransOrderId);
+        $orderCode = count($parts) >= 2 ? ($parts[0] . '-' . $parts[1]) : $midtransOrderId;
+
+        $order = Order::where('code', $orderCode)->first();
+        if (!$order) {
+            return response()->json(['message' => 'Order not found'], 404);
+        }
+
+        $isPaid = false;
+        $paymentStatus = 'pending';
+
+        if ($transactionStatus === 'capture') {
+            if ($fraudStatus === 'accept') {
+                $isPaid = true;
+                $paymentStatus = 'verified';
+            }
+        } elseif ($transactionStatus === 'settlement') {
+            $isPaid = true;
+            $paymentStatus = 'verified';
+        } elseif (in_array($transactionStatus, ['cancel', 'deny', 'expire'])) {
+            $paymentStatus = 'rejected';
+            // Reset snap_token agar pembeli bisa membuat transaksi baru jika expired
+            $order->update(['snap_token' => null]);
+        } elseif ($transactionStatus === 'pending') {
+            $paymentStatus = 'menunggu_verifikasi';
+        }
+
+        DB::transaction(function () use ($order, $midtransOrderId, $transactionId, $paymentType, $grossAmount, $paymentStatus, $isPaid) {
+            Payment::updateOrCreate(
+                ['midtrans_order_id' => $midtransOrderId],
+                [
+                    'order_id'       => $order->id,
+                    'method'         => 'midtrans_' . $paymentType,
+                    'transaction_id' => $transactionId,
+                    'amount'         => $grossAmount,
+                    'status'         => $paymentStatus,
+                    'paid_at'        => $isPaid ? now() : null,
+                ]
+            );
+
+            if ($isPaid) {
+                $order->update(['status' => 'dibayar']);
+            }
+        });
+
+        return response()->json(['message' => 'OK']);
+    }
+
+    /**
+     * Tetap dipertahankan khusus jika pembeli memilih COD
+     */
     public function pay(Request $r, string $code)
     {
         $order = Order::with('payments')
@@ -144,26 +255,14 @@ class OrderController extends Controller
         }
 
         $r->validate([
-            'method' => ['required', 'in:transfer,qris,cod'],
-            'proof'  => ['required_if:method,transfer,qris', 'nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
-        ], [
-            'proof.required_if' => 'Upload foto bukti transfer/QRIS terlebih dahulu ya 🙏',
-            'proof.image'       => 'File bukti bayar harus berupa gambar.',
-            'proof.mimes'       => 'Format gambar harus JPG, JPEG, PNG, atau WEBP.',
-            'proof.max'         => 'Ukuran gambar maksimal 2MB.',
+            'method' => ['required', 'in:cod'],
         ]);
 
-        DB::transaction(function () use ($r, $order) {
-            $proofPath = null;
-            if ($r->hasFile('proof')) {
-                $proofPath = $r->file('proof')->store('proofs', 'public');
-            }
-
+        DB::transaction(function () use ($order) {
             $order->payments()->create([
-                'method'     => $r->method,
-                'amount'     => $order->total,
-                'proof_path' => $proofPath,
-                'status'     => 'menunggu_verifikasi',
+                'method' => 'cod',
+                'amount' => $order->total,
+                'status' => 'menunggu_verifikasi',
             ]);
 
             $order->update([
@@ -171,6 +270,6 @@ class OrderController extends Controller
             ]);
         });
 
-        return back()->with('ok', 'Konfirmasi pembayaran terkirim! Admin akan segera memverifikasi pesananmu.');
+        return back()->with('ok', 'Pesanan COD berhasil dikonfirmasi! Admin akan segera memproses pesananmu.');
     }
 }
