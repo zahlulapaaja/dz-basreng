@@ -8,6 +8,8 @@ use App\Models\Product;
 use App\Models\Setting;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 class AdminController extends Controller
 {
@@ -19,7 +21,7 @@ class AdminController extends Controller
             ->when($r->status, fn($q, $s) => $q->where('status', $s))
             ->when($r->search, function ($q, $search) {
                 $q->where(function ($sub) use ($search) {
-                    $sub->where('code', 'like', "%{$search}%")
+                    $sub->where('code', 'like', "\%{$search}%")
                         ->orWhere('customer_name', 'like', "%{$search}%")
                         ->orWhere('phone', 'like', "%{$search}%");
                 });
@@ -69,17 +71,31 @@ class AdminController extends Controller
             'emoji'       => ['nullable', 'string', 'max:20'],
             'spice_label' => ['nullable', 'string', 'max:60'],
             'description' => ['nullable', 'string', 'max:255'],
+            'image'       => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:3072'],
             'image_url'   => ['nullable', 'url', 'max:500'],
             'price'       => ['nullable', 'integer', 'min:1000'],
+        ], [
+            'image.image' => 'File foto produk harus berupa gambar.',
+            'image.mimes' => 'Format foto harus JPG, JPEG, PNG, atau WEBP.',
+            'image.max'   => 'Ukuran foto maksimal 3 MB.',
         ]);
+
+        $finalImageUrl = 'https://drive.google.com/thumbnail?id=1miW0xaxz5OOyvuXGDddAL_PcZggqte_Z&sz=w600';
+
+        if ($r->hasFile('image')) {
+            $path = $r->file('image')->store('products', 'public');
+            $finalImageUrl = asset('storage/' . $path);
+        } elseif (!empty($data['image_url'])) {
+            $finalImageUrl = $data['image_url'];
+        }
 
         Product::create([
             'name'        => $data['name'],
             'emoji'       => $data['emoji'] ?: '🌶️',
             'spice_label' => $data['spice_label'] ?: 'Pedas Gurih',
             'description' => $data['description'] ?: 'Gurih, renyah, bumbu rempah melimpah!',
-            'image_url'   => $data['image_url'] ?: 'https://drive.google.com/thumbnail?id=1miW0xaxz5OOyvuXGDddAL_PcZggqte_Z&sz=w600',
-            'price'       => $data['price'] ?: (int) $po['price_single'],
+            'image_url'   => $finalImageUrl,
+            'price'       => $data['price'] ?: (int)$po['price_single'],
             'active'      => true,
         ]);
 
@@ -93,17 +109,33 @@ class AdminController extends Controller
             'emoji'       => ['nullable', 'string', 'max:20'],
             'spice_label' => ['nullable', 'string', 'max:60'],
             'description' => ['nullable', 'string', 'max:255'],
-            'image_url'   => ['nullable', 'url', 'max:500'],
+            'image'       => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:3072'],
+            'image_url'   => ['nullable', 'string', 'max:500'],
             'price'       => ['required', 'integer', 'min:1000'],
             'active'      => ['nullable', 'boolean'],
+        ], [
+            'image.image' => 'File foto produk harus berupa gambar.',
+            'image.mimes' => 'Format foto harus JPG, JPEG, PNG, atau WEBP.',
+            'image.max'   => 'Ukuran foto maksimal 3 MB.',
         ]);
+
+        $finalImageUrl = $product->image_url;
+
+        if ($r->hasFile('image')) {
+            $this->deleteLocalProductImage($product->image_url);
+            $path = $r->file('image')->store('products', 'public');
+            $finalImageUrl = asset('storage/' . $path);
+        } elseif (!empty($data['image_url']) && $data['image_url'] !== $product->image_url) {
+            $this->deleteLocalProductImage($product->image_url);
+            $finalImageUrl = $data['image_url'];
+        }
 
         $product->update([
             'name'        => $data['name'],
             'emoji'       => $data['emoji'] ?: '🌶️',
             'spice_label' => $data['spice_label'] ?: $product->spice_label,
             'description' => $data['description'] ?? $product->description,
-            'image_url'   => $data['image_url'] ?: $product->image_url,
+            'image_url'   => $finalImageUrl,
             'price'       => $data['price'],
             'active'      => $r->has('active'),
         ]);
@@ -116,9 +148,10 @@ class AdminController extends Controller
         if ($product->orderItems()->exists()) {
             $product->update(['active' => false]);
 
-            return back()->with('ok', "Varian \"{$product->name}\" sudah memiliki riwayat pesanan sehingga otomatis dinonaktifkan (disembunyikan dari pembeli).");
+            return back()->with('ok', "Varian \"{$product->name}\" sudah memiliki riwayat pesanan sehingga otomatis dinonaktifkan.");
         }
 
+        $this->deleteLocalProductImage($product->image_url);
         $name = $product->name;
         $product->delete();
 
@@ -160,6 +193,21 @@ class AdminController extends Controller
         $order->update(['status' => $r->status]);
 
         return back()->with('ok', "Status pesanan {$order->code} diubah menjadi {$r->status}.");
+    }
+
+    private function deleteLocalProductImage(?string $url): void
+    {
+        if (!$url) {
+            return;
+        }
+
+        $storagePrefix = asset('storage') . '/';
+        if (Str::startsWith($url, $storagePrefix)) {
+            $relativePath = Str::after($url, $storagePrefix);
+            if (Storage::disk('public')->exists($relativePath)) {
+                Storage::disk('public')->delete($relativePath);
+            }
+        }
     }
 
     private function ensureDefaultProducts(): void
