@@ -7,6 +7,7 @@ use App\Models\Payment;
 use App\Models\Product;
 use App\Models\Setting;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -21,7 +22,7 @@ class AdminController extends Controller
             ->when($r->status, fn($q, $s) => $q->where('status', $s))
             ->when($r->search, function ($q, $search) {
                 $q->where(function ($sub) use ($search) {
-                    $sub->where('code', 'like', "\%{$search}%")
+                    $sub->where('code', 'like', "%{$search}%")
                         ->orWhere('customer_name', 'like', "%{$search}%")
                         ->orWhere('phone', 'like', "%{$search}%");
                 });
@@ -40,13 +41,69 @@ class AdminController extends Controller
             'revenue'      => Order::whereIn('status', ['dibayar', 'diproses', 'dikirim', 'selesai'])->sum('total'),
         ];
 
-        return view('admin.index', compact('orders', 'po', 'products', 'stats'));
+        // Rekap total varian dalam periode PO saat ini (mulai dari period_start)
+        $periodStart = !empty($po['period_start'])
+            ? Carbon::parse($po['period_start'])->startOfDay()
+            : now()->startOfMonth();
+
+        $paidStatuses = ['dibayar', 'diproses', 'dikirim', 'selesai'];
+        $pendingStatuses = ['baru', 'menunggu_verifikasi'];
+
+        $rawTotals = DB::table('order_items')
+            ->join('orders', 'order_items.order_id', '=', 'orders.id')
+            ->where('orders.created_at', '>=', $periodStart)
+            ->where('orders.status', '!=', 'batal')
+            ->select(
+                'order_items.product_id',
+                DB::raw("SUM(CASE WHEN orders.status IN ('dibayar','diproses','dikirim','selesai') THEN order_items.qty ELSE 0 END) as paid_qty"),
+                DB::raw("SUM(CASE WHEN orders.status IN ('baru','menunggu_verifikasi') THEN order_items.qty ELSE 0 END) as pending_qty"),
+                DB::raw("SUM(order_items.qty) as total_qty")
+            )
+            ->groupBy('order_items.product_id')
+            ->get()
+            ->keyBy('product_id');
+
+        $variantRecap = $products->map(function ($prod) use ($rawTotals) {
+            $row = $rawTotals->get($prod->id);
+            $paidQty = (int) ($row->paid_qty ?? 0);
+            $pendingQty = (int) ($row->pending_qty ?? 0);
+            $totalQty = (int) ($row->total_qty ?? 0);
+
+            return [
+                'id'          => $prod->id,
+                'name'        => $prod->name,
+                'emoji'       => $prod->emoji ?? '🌶️',
+                'spice_label' => $prod->spice_label,
+                'image_url'   => $prod->image_url,
+                'active'      => $prod->active,
+                'paid_qty'    => $paidQty,
+                'pending_qty' => $pendingQty,
+                'total_qty'   => $totalQty,
+            ];
+        });
+
+        $recapSummary = [
+            'period_start'  => $periodStart->format('d M Y'),
+            'total_paid'    => $variantRecap->sum('paid_qty'),
+            'total_pending' => $variantRecap->sum('pending_qty'),
+            'grand_total'   => $variantRecap->sum('total_qty'),
+        ];
+
+        return view('admin.index', compact(
+            'orders',
+            'po',
+            'products',
+            'stats',
+            'variantRecap',
+            'recapSummary'
+        ));
     }
 
     public function updateSettings(Request $r)
     {
         $data = $r->validate([
             'period'         => ['required', 'string', 'max:100'],
+            'period_start'   => ['required', 'date'],
             'ready'          => ['required', 'string', 'max:100'],
             'quota'          => ['required', 'string', 'max:100'],
             'note'           => ['nullable', 'string', 'max:300'],

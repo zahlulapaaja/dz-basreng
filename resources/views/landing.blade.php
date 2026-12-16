@@ -775,7 +775,7 @@
                     <div class="variant-body">
                         <h3>{{ $v['name'] }}</h3>
                         <p>{{ $v['description'] }}</p>
-                        <span class="spice-meter">Level Pedas: {{ $v['spice_label'] }}</span>
+                        <span class="spice-meter">{{ $v['spice_label'] }}</span>
                     </div>
                 </div>
                 @endforeach
@@ -846,7 +846,7 @@
                 </div>
                 <p class="po-note">{{ $po['note'] }}</p>
 
-                <div class="admin-trigger-wrap">
+                <div class="admin-trigger-wrap" style="display: none;">
                     <a href="{{ route('admin.index') }}" class="btn-admin-edit">
                         ⚙️ Panel Admin
                     </a>
