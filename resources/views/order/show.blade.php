@@ -9,12 +9,13 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
 
-    <!-- Midtrans Snap JS (Otomatis Sandbox / Production sesuai config) -->
+    <!-- Midtrans Snap JS (Di-comment sementara)
     @if(config('midtrans.is_production'))
     <script src="https://app.midtrans.com/snap/snap.js" data-client-key="{{ config('midtrans.client_key') }}"></script>
     @else
     <script src="https://app.sandbox.midtrans.com/snap/snap.js" data-client-key="{{ config('midtrans.client_key') }}"></script>
     @endif
+    -->
 
     <style>
         :root {
@@ -189,19 +190,96 @@
             color: var(--merah);
         }
 
-        .midtrans-box {
-            background: #fff8eb;
+        .bank-box {
+            background: #fff6e5;
             border: 1.5px dashed var(--oranye);
             border-radius: 14px;
-            padding: 14px;
-            margin-bottom: 12px;
-            text-align: center;
+            padding: 12px 14px;
+            margin-bottom: 14px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 10px;
         }
 
-        .midtrans-box p {
-            margin: 0 0 12px;
+        .bank-box .bank-info {
+            font-size: 13px;
+            line-height: 1.4;
+        }
+
+        .bank-box .rek {
+            font-family: 'Baloo 2', cursive;
+            font-size: 21px;
+            color: var(--merah-tua);
+            font-weight: 800;
+        }
+
+        .bank-box button {
+            border: none;
+            background: var(--merah-tua);
+            color: #fff;
+            border-radius: 10px;
+            padding: 8px 14px;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            font-family: 'Poppins', sans-serif;
+            flex-shrink: 0;
+        }
+
+        .pay-opt {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 11px 12px;
+            border: 1.5px solid #e6d3b3;
+            border-radius: 12px;
+            margin-bottom: 8px;
+            font-size: 13.5px;
+            font-weight: 600;
+            cursor: pointer;
+            background: #fffaf1;
+        }
+
+        .pay-opt input {
+            accent-color: var(--merah);
+            width: 17px;
+            height: 17px;
+        }
+
+        .pay-opt:has(input:checked) {
+            border-color: var(--merah);
+            background: #fff;
+        }
+
+        .proof-box {
+            background: #fffaf1;
+            border: 1px dashed #e0c8a4;
+            border-radius: 12px;
+            padding: 12px;
+            margin: 10px 0 14px;
+        }
+
+        .proof-box label {
+            display: block;
             font-size: 12.5px;
-            color: #7c5840;
+            font-weight: 600;
+            margin-bottom: 6px;
+            color: var(--merah-tua);
+        }
+
+        .proof-box input[type=file] {
+            width: 100%;
+            font-size: 12.5px;
+        }
+
+        #proofPreview {
+            max-width: 100%;
+            max-height: 220px;
+            border-radius: 12px;
+            margin-top: 10px;
+            display: none;
+            border: 1px solid #eedcc0;
         }
 
         .btn-submit {
@@ -216,20 +294,6 @@
             font-weight: 800;
             cursor: pointer;
             box-shadow: 0 6px 16px rgba(230, 126, 34, .35);
-        }
-
-        .btn-cod {
-            width: 100%;
-            padding: 12px;
-            border: 1.5px solid #e6d3b3;
-            border-radius: 14px;
-            background: #fffaf1;
-            color: var(--merah-tua);
-            font-family: 'Poppins', sans-serif;
-            font-size: 13.5px;
-            font-weight: 700;
-            cursor: pointer;
-            margin-top: 10px;
         }
 
         .btn-wa {
@@ -337,7 +401,7 @@
             </div>
         </div>
 
-        <!-- STATUS PEMBAYARAN & MIDTRANS SNAP -->
+        <!-- STATUS PEMBAYARAN (UPLOAD BUKTI TRANSFER SEMENTARA) -->
         <div class="card">
             <h3>💳 Pembayaran</h3>
 
@@ -356,6 +420,8 @@
             @endif
 
             @if(($order->status ?? 'baru') === 'baru')
+
+            {{-- MIDTRANS SNAP DI-COMMENT SEMENTARA
             @if($order->snap_token)
             <div class="midtrans-box">
                 <p>Bayar instan dan terverifikasi otomatis melalui <strong>QRIS, GoPay, ShopeePay, Virtual Account Bank, atau Kartu</strong>.</p>
@@ -368,12 +434,48 @@
                 Koneksi payment gateway sedang gangguan. Silakan muat ulang halaman atau pilih COD / hubungi admin.
             </div>
             @endif
+            --}}
 
-            <form method="POST" action="{{ route('order.pay', $order->code) }}" onsubmit="return confirm('Yakin ingin menggunakan metode Bayar di Tempat (COD)?')">
+            @php
+            // Ambil nomor rekening dari setting Admin (fallback ke default)
+            $bankInfo = $po['bank_info'] ?? 'BSI 7579551540 a.n. ZAHLUL FUADI';
+            preg_match('/\d{8,}/', $bankInfo, $rekMatch);
+            $rekOnly = $rekMatch[0] ?? '7579551540';
+            @endphp
+
+            <div class="bank-box" id="bankBox">
+                <div class="bank-info">
+                    Transfer sesuai total tagihan ke:<br>
+                    <span class="rek" id="rekNo">{{ $rekOnly }}</span><br>
+                    <span style="font-size:11.5px; color:#7c5840;">{{ $bankInfo }}</span>
+                </div>
+                <button type="button" id="copyBtn" onclick="copyRek()">Salin</button>
+            </div>
+
+            <form method="POST" action="{{ route('order.pay', $order->code) }}" enctype="multipart/form-data">
                 @csrf
-                <input type="hidden" name="method" value="cod">
-                <button type="submit" class="btn-cod">🤝 Atau Pilih Bayar di Tempat (COD)</button>
+
+                <label class="pay-opt">
+                    <input type="radio" name="method" value="transfer" checked onchange="toggleProof()">
+                    🏦 Transfer Bank (Upload Bukti)
+                </label>
+
+                <label class="pay-opt">
+                    <input type="radio" name="method" value="cod" onchange="toggleProof()">
+                    🤝 Bayar di Tempat (COD)
+                </label>
+
+                <div class="proof-box" id="proofWrapper">
+                    <label for="proof">📎 Upload Foto Bukti Transfer (JPG/PNG/WEBP, maks 2MB)</label>
+                    <input type="file" id="proof" name="proof" accept="image/*" required>
+                    <img id="proofPreview" alt="Preview bukti transfer">
+                </div>
+
+                <button type="submit" class="btn-submit" id="submitPayBtn">
+                    Kirim Bukti Pembayaran ✅
+                </button>
             </form>
+
             @else
             <p style="font-size:12.5px; color:#7c5840; margin:6px 0 0;">
                 Terima kasih! Status pembayaranmu sudah tercatat. Jika ada kendala, silakan hubungi admin lewat tombol di bawah.
@@ -394,27 +496,75 @@
         <a href="{{ route('landing') }}" class="btn-home">← Kembali ke Halaman Utama</a>
     </div>
 
+    <!-- Script Upload Bukti Transfer & Salin Rekening -->
+    <script>
+        function copyRek() {
+            const no = document.getElementById('rekNo').textContent.trim();
+            navigator.clipboard.writeText(no).then(() => {
+                const btn = document.getElementById('copyBtn');
+                btn.textContent = 'Tersalin ✓';
+                setTimeout(() => btn.textContent = 'Salin', 1500);
+            });
+        }
+
+        function toggleProof() {
+            const method = document.querySelector('input[name="method"]:checked').value;
+            const wrapper = document.getElementById('proofWrapper');
+            const bankBox = document.getElementById('bankBox');
+            const proofInput = document.getElementById('proof');
+            const submitBtn = document.getElementById('submitPayBtn');
+
+            if (method === 'cod') {
+                wrapper.style.display = 'none';
+                bankBox.style.display = 'none';
+                proofInput.removeAttribute('required');
+                submitBtn.textContent = 'Konfirmasi Pesanan COD 🤝';
+            } else {
+                wrapper.style.display = 'block';
+                bankBox.style.display = 'flex';
+                proofInput.setAttribute('required', 'required');
+                submitBtn.textContent = 'Kirim Bukti Pembayaran ✅';
+            }
+        }
+
+        const proofInput = document.getElementById('proof');
+        if (proofInput) {
+            proofInput.addEventListener('change', function() {
+                const preview = document.getElementById('proofPreview');
+                const file = this.files[0];
+                if (!file) {
+                    preview.style.display = 'none';
+                    return;
+                }
+                preview.src = URL.createObjectURL(file);
+                preview.style.display = 'block';
+            });
+        }
+    </script>
+
+    {{-- SCRIPT MIDTRANS SNAP DI-COMMENT SEMENTARA
     @if(($order->status ?? 'baru') === 'baru' and $order->snap_token)
     <script>
         const payButton = document.getElementById('pay-button');
         payButton.addEventListener('click', function() {
             window.snap.pay('{{ $order->snap_token }}', {
-                onSuccess: function(result) {
-                    window.location.reload();
-                },
-                onPending: function(result) {
-                    window.location.reload();
-                },
-                onError: function(result) {
-                    alert('Pembayaran gagal diproses, silakan coba lagi.');
-                },
-                onClose: function() {
-                    console.log('Popup pembayaran ditutup sebelum selesai.');
-                }
-            });
-        });
+    onSuccess: function(result) {
+    window.location.reload();
+    },
+    onPending: function(result) {
+    window.location.reload();
+    },
+    onError: function(result) {
+    alert('Pembayaran gagal diproses, silakan coba lagi.');
+    },
+    onClose: function() {
+    console.log('Popup pembayaran ditutup sebelum selesai.');
+    }
+    });
+    });
     </script>
     @endif
+    --}}
 </body>
 
 </html>

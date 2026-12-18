@@ -255,14 +255,25 @@ class OrderController extends Controller
         }
 
         $r->validate([
-            'method' => ['required', 'in:cod'],
+            'method' => ['required', 'in:transfer,cod'],
+            'proof'  => ['required_if:method,transfer', 'nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
+        ], [
+            'proof.required_if' => 'Upload foto bukti transfer terlebih dahulu ya 🙏',
+            'proof.image'       => 'File bukti bayar harus berupa gambar.',
+            'proof.max'         => 'Ukuran gambar maksimal 2MB.',
         ]);
 
-        DB::transaction(function () use ($order) {
+        $proofPath = null;
+        if ($r->hasFile('proof')) {
+            $proofPath = $r->file('proof')->store('proofs', 'public');
+        }
+
+        DB::transaction(function () use ($order, $r, $proofPath) {
             $order->payments()->create([
-                'method' => 'cod',
-                'amount' => $order->total,
-                'status' => 'menunggu_verifikasi',
+                'method'     => $r->method,
+                'amount'     => $order->total,
+                'proof_path' => $proofPath,
+                'status'     => 'menunggu_verifikasi',
             ]);
 
             $order->update([
@@ -270,6 +281,6 @@ class OrderController extends Controller
             ]);
         });
 
-        return back()->with('ok', 'Pesanan COD berhasil dikonfirmasi! Admin akan segera memproses pesananmu.');
+        return back()->with('ok', 'Konfirmasi pembayaran terkirim! Admin akan segera memverifikasi pesananmu.');
     }
 }
